@@ -468,6 +468,12 @@ def build_ehs(d, st, dev_block, avail):
     main = comps.get("main", {})
     log.debug("EHS %s components: %s", d.name,
               {c: {cap: list(a) for cap, a in v.items()} for c, v in comps.items()})
+    for c, v in comps.items():
+        for cap in ("samsungce.ehsFsvSettings", "samsungce.ehsTemperatureReference",
+                    "samsungce.ehsCycleData", "custom.outingMode"):
+            if cap in v:
+                log.debug("EHS %s %s %s: %s", d.name, c, cap,
+                          json.dumps({a: x.get("value") for a, x in v[cap].items()}, default=str))
     names = {"temperature": "Hot water temperature", "cooling_setpoint": "Hot water setpoint",
              "power": "Power", "energy": "Energy"}
     for _, obj, cfg in d.entities:
