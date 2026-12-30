@@ -474,13 +474,6 @@ def build_ehs(d, st, dev_block, avail):
             if cap in v:
                 log.debug("EHS %s %s %s: %s", d.name, c, cap,
                           json.dumps({a: x.get("value") for a, x in v[cap].items()}, default=str))
-    for cap in ("samsungce.ehsFsvSettings", "samsungce.ehsThermostat",
-                "samsungce.ehsTemperatureReference", "custom.outingMode"):
-        try:
-            spec = _api("GET", f"/capabilities/{cap}/1")
-            log.debug("EHS capability %s commands: %s", cap, json.dumps(spec.get("commands"), default=str))
-        except Exception as e:
-            log.debug("EHS capability %s: %s", cap, e)
     names = {"temperature": "Hot water temperature", "cooling_setpoint": "Hot water setpoint",
              "power": "Power", "energy": "Energy"}
     for _, obj, cfg in d.entities:
@@ -546,8 +539,67 @@ def build_ehs(d, st, dev_block, avail):
                     cmd("airConditionerMode", "setAirConditionerMode", [raw.get(p, p)], c)]
         d.cmd_handlers[f"{key}_mode"] = _zone_mode
 
+    # Weather-compensation curve (installer FSV 2021/2022). SmartThings does not expose the
+    # app's Water Law offset, so "curve shift" moves both curve points together instead.
+    fsv = fsv_map(main)
+    if all(i in fsv for i in CURVE_IDS):
+        base = curve_base(fsv)
+        d.entities.append(("number", "curve_shift", {
+            "name": "Heating curve shift", "unique_id": f"{d.uid}_curve_shift",
+            "availability": avail, "device": dev_block, "icon": "mdi:chart-line",
+            "state_topic": d.state_topic(),
+            "value_template": "{{ value_json.curve_shift | default('') }}",
+            "command_topic": d.cmd_topic("curve_shift"),
+            "min": -CURVE_SHIFT_MAX, "max": CURVE_SHIFT_MAX, "step": 1, "mode": "slider",
+            "unit_of_measurement": "°C",
+        }))
+
+        def _shift(p, fsv=fsv, base=base):
+            k = max(-CURVE_SHIFT_MAX, min(CURVE_SHIFT_MAX, int(round(float(p)))))
+            return [cmd("samsungce.ehsFsvSettings", "setValue",
+                        [i, max(fsv[i]["minValue"], min(fsv[i]["maxValue"], base[i] + k))])
+                    for i in CURVE_IDS]
+        d.cmd_handlers["curve_shift"] = _shift
+
+    if "custom.outingMode" in main:
+        d.entities.append(("switch", "away", {
+            "name": "Away", "unique_id": f"{d.uid}_away",
+            "availability": avail, "device": dev_block, "icon": "mdi:airplane",
+            "state_topic": d.state_topic(),
+            "value_template": "{{ value_json.away | default('') }}",
+            "command_topic": d.cmd_topic("away"),
+            "payload_on": "on", "payload_off": "off", "state_on": "on", "state_off": "off",
+        }))
+        d.cmd_handlers["away"] = lambda p: [cmd("custom.outingMode", "setOutingMode", [p])] \
+            if p in ("on", "off") else None
+
     # The generic AC mapping published a climate config HA rejects; clear it.
     d.stale.append(("climate", "climate"))
+
+
+CURVE_IDS = ("2021", "2022")    # flow temperature at the cold and the mild outdoor point
+CURVE_SHIFT_MAX = 5
+CURVE_BASE_FILE = os.path.join(DATA_DIR, "ehs_curve_base.json")
+_curve_base = {}
+
+
+def fsv_map(main):
+    return {str(f.get("id")): f for f in (val(main, "samsungce.ehsFsvSettings", "fsvSettings") or [])
+            if isinstance(f, dict) and isinstance(f.get("value"), (int, float))}
+
+
+def curve_base(fsv):
+    """The installer's curve, saved on first sight; shifts are applied relative to it."""
+    global _curve_base
+    try:
+        with open(CURVE_BASE_FILE) as fh:
+            _curve_base = {i: json.load(fh)[i] for i in CURVE_IDS}
+    except (OSError, ValueError, KeyError):
+        _curve_base = {i: fsv[i]["value"] for i in CURVE_IDS}
+        with open(CURVE_BASE_FILE, "w") as fh:
+            json.dump(_curve_base, fh)
+        log.info("Saved heating curve base %s to %s", _curve_base, CURVE_BASE_FILE)
+    return _curve_base
 
 
 def ehs_state(st, payload):
@@ -562,6 +614,12 @@ def ehs_state(st, payload):
         payload[f"{key}_mode"] = (ha_hvac(val(comp, "airConditionerMode", "airConditionerMode")) or "off") if zone_on else "off"
         payload[f"{key}_temperature"] = val(comp, "temperatureMeasurement", "temperature")
         payload[f"{key}_setpoint"] = val(comp, "thermostatCoolingSetpoint", "coolingSetpoint")
+    fsv = fsv_map(main)
+    if _curve_base and all(i in fsv for i in CURVE_IDS):
+        payload["curve_shift"] = fsv[CURVE_IDS[0]]["value"] - _curve_base[CURVE_IDS[0]]
+    away = val(main, "custom.outingMode", "outingMode")
+    if away in ("on", "off"):
+        payload["away"] = away
 
 
 def cmd(capability, command, arguments=None, component="main"):

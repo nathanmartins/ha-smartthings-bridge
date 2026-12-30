@@ -5,7 +5,7 @@ Generic **Samsung SmartThings → MQTT** bridge. It finds every device on the ac
 ## Features
 - **Monitoring (automatic):** temperature, humidity, battery, power, doors/contacts/leaks/motion, illuminance, dust, energy use (W/kWh), oven/washer/dryer/dishwasher states, volume, input, playback and more.
 - **Control:** power switch, air conditioner (climate: power/mode/setpoint/fan), robot vacuum (start/stop/pause/dock), audio (volume, mute, input) for soundbars and TVs.
-- **Samsung EHS heat pumps:** the hot-water tank (`main`) becomes a `water_heater` (eco → eco, std → heat_pump, power → performance, force → high_demand); each `INDOOR*` zone becomes a heating `climate`.
+- **Samsung EHS heat pumps:** the hot-water tank (`main`) becomes a `water_heater` (eco → eco, std → heat_pump, power → performance, force → high_demand); each `INDOOR*` zone becomes a heating `climate`. In Auto (weather compensation) the unit ignores the zone setpoint; use the `Heating curve shift` number instead, which moves both points of the installer's curve (FSV 2021/2022) by the same amount. The installer's values are saved to `/data/ehs_curve_base.json` on first start. An `Away` switch maps to the app's Away mode.
 - **Limitation:** HA has no MQTT media_player, so a soundbar/TV is a set of switch + number (volume) + select (input) + sensors, not a media card.
 
 ## How it works
