@@ -198,40 +198,40 @@ def val(main, cap, attr, default=None):
 # Read-only sensors: (cap, attr, key, name, device_class, unit)
 # --------------------------------------------------------------------------
 SENSORS = [
-    ("battery", "battery", "battery", "Заряд", "battery", "%"),
-    ("temperatureMeasurement", "temperature", "temperature", "Температура", "temperature", "°C"),
-    ("relativeHumidityMeasurement", "humidity", "humidity", "Влажность", "humidity", "%"),
-    ("thermostatCoolingSetpoint", "coolingSetpoint", "cooling_setpoint", "Уставка охл.", "temperature", "°C"),
-    ("illuminanceMeasurement", "illuminance", "illuminance", "Освещённость", "illuminance", "lx"),
-    ("dustSensor", "fineDustLevel", "fine_dust", "Мелкая пыль", None, "µg/m³"),
-    ("dustSensor", "dustLevel", "dust", "Пыль", None, "µg/m³"),
-    ("airQualitySensor", "airQuality", "air_quality", "Качество воздуха", None, None),
-    ("ovenOperatingState", "machineState", "oven_state", "Духовка: состояние", None, None),
-    ("ovenOperatingState", "ovenJobState", "oven_job", "Духовка: задание", None, None),
-    ("ovenOperatingState", "completionTime", "oven_completion", "Духовка: завершение", "timestamp", None),
-    ("ovenOperatingState", "progress", "oven_progress", "Духовка: прогресс", None, "%"),
-    ("ovenSetpoint", "ovenSetpoint", "oven_setpoint", "Духовка: уставка", "temperature", "°C"),
-    ("washerOperatingState", "machineState", "washer_state", "Стиралка: состояние", None, None),
-    ("washerOperatingState", "washerJobState", "washer_job", "Стиралка: задание", None, None),
-    ("washerOperatingState", "completionTime", "washer_completion", "Стиралка: завершение", "timestamp", None),
-    ("dryerOperatingState", "machineState", "dryer_state", "Сушилка: состояние", None, None),
-    ("dryerOperatingState", "dryerJobState", "dryer_job", "Сушилка: задание", None, None),
-    ("dryerOperatingState", "completionTime", "dryer_completion", "Сушилка: завершение", "timestamp", None),
-    ("dishwasherOperatingState", "machineState", "dishwasher_state", "Посудомойка: состояние", None, None),
-    ("mediaPlayback", "playbackStatus", "playback", "Воспроизведение", None, None),
-    ("robotCleanerCleaningMode", "robotCleanerCleaningMode", "clean_mode", "Режим уборки", None, None),
-    ("samsungce.robotCleanerOperatingState", "operatingState", "vac_op", "Пылесос: операция", None, None),
+    ("battery", "battery", "battery", "Battery", "battery", "%"),
+    ("temperatureMeasurement", "temperature", "temperature", "Temperature", "temperature", "°C"),
+    ("relativeHumidityMeasurement", "humidity", "humidity", "Humidity", "humidity", "%"),
+    ("thermostatCoolingSetpoint", "coolingSetpoint", "cooling_setpoint", "Cooling setpoint", "temperature", "°C"),
+    ("illuminanceMeasurement", "illuminance", "illuminance", "Illuminance", "illuminance", "lx"),
+    ("dustSensor", "fineDustLevel", "fine_dust", "Fine dust", None, "µg/m³"),
+    ("dustSensor", "dustLevel", "dust", "Dust", None, "µg/m³"),
+    ("airQualitySensor", "airQuality", "air_quality", "Air quality", None, None),
+    ("ovenOperatingState", "machineState", "oven_state", "Oven state", None, None),
+    ("ovenOperatingState", "ovenJobState", "oven_job", "Oven job", None, None),
+    ("ovenOperatingState", "completionTime", "oven_completion", "Oven completion", "timestamp", None),
+    ("ovenOperatingState", "progress", "oven_progress", "Oven progress", None, "%"),
+    ("ovenSetpoint", "ovenSetpoint", "oven_setpoint", "Oven setpoint", "temperature", "°C"),
+    ("washerOperatingState", "machineState", "washer_state", "Washer state", None, None),
+    ("washerOperatingState", "washerJobState", "washer_job", "Washer job", None, None),
+    ("washerOperatingState", "completionTime", "washer_completion", "Washer completion", "timestamp", None),
+    ("dryerOperatingState", "machineState", "dryer_state", "Dryer state", None, None),
+    ("dryerOperatingState", "dryerJobState", "dryer_job", "Dryer job", None, None),
+    ("dryerOperatingState", "completionTime", "dryer_completion", "Dryer completion", "timestamp", None),
+    ("dishwasherOperatingState", "machineState", "dishwasher_state", "Dishwasher state", None, None),
+    ("mediaPlayback", "playbackStatus", "playback", "Playback", None, None),
+    ("robotCleanerCleaningMode", "robotCleanerCleaningMode", "clean_mode", "Cleaning mode", None, None),
+    ("samsungce.robotCleanerOperatingState", "operatingState", "vac_op", "Vacuum operation", None, None),
 ]
 
 # Binary sensors: (cap, attr, key, name, device_class, payload_on, payload_off)
 BINARIES = [
-    ("contactSensor", "contact", "contact", "Контакт", "door", "open", "closed"),
-    ("doorState", "doorState", "door", "Дверца", "door", "open", "closed"),
-    ("samsungce.doorState", "doorState", "door", "Дверца", "door", "open", "closed"),
-    ("waterSensor", "water", "leak", "Протечка", "moisture", "wet", "dry"),
-    ("motionSensor", "motion", "motion", "Движение", "motion", "active", "inactive"),
-    ("presenceSensor", "presence", "presence", "Присутствие", "presence", "present", "not present"),
-    ("tamperAlert", "tamper", "tamper", "Вскрытие", "tamper", "detected", "clear"),
+    ("contactSensor", "contact", "contact", "Contact", "door", "open", "closed"),
+    ("doorState", "doorState", "door", "Door", "door", "open", "closed"),
+    ("samsungce.doorState", "doorState", "door", "Door", "door", "open", "closed"),
+    ("waterSensor", "water", "leak", "Leak", "moisture", "wet", "dry"),
+    ("motionSensor", "motion", "motion", "Motion", "motion", "active", "inactive"),
+    ("presenceSensor", "presence", "presence", "Presence", "presence", "present", "not present"),
+    ("tamperAlert", "tamper", "tamper", "Tamper", "tamper", "detected", "clear"),
 ]
 
 
@@ -312,8 +312,8 @@ def build_model(dev):
         if cap in d.caps and attr in main.get(cap, {}):
             binary(key, name, key, dclass, on, off)
     if "powerConsumptionReport" in d.caps:
-        sensor("power", "Мощность", "power", "power", "W")
-        sensor("energy", "Энергия", "energy", "energy", "kWh")
+        sensor("power", "Power", "power", "power", "W")
+        sensor("energy", "Energy", "energy", "energy", "kWh")
 
     # ---- controls ----
     is_ehs = "samsungce.ehsThermostat" in d.caps
@@ -327,7 +327,7 @@ def build_model(dev):
         modes = val(main, "airConditionerMode", "supportedAcModes") or \
             ["cool", "heat", "dry", "wind", "auto"]
         cfg = {
-            "name": "Кондиционер", "unique_id": f"{d.uid}_climate",
+            "name": "Air conditioner", "unique_id": f"{d.uid}_climate",
             "availability": avail, "device": dev_block,
             "modes": ["off"] + list(modes),
             "current_temperature_topic": d.state_topic(),
@@ -363,7 +363,7 @@ def build_model(dev):
         # NB: "battery" is NOT a valid MQTT-vacuum supported_feature; including it
         # makes HA reject the whole discovery config. Battery stays a separate sensor.
         feats = ["start", "stop", "pause", "return_home", "status"]
-        cfg = {"name": "Робот-пылесос", "unique_id": f"{d.uid}_vacuum", "schema": "state",
+        cfg = {"name": "Robot vacuum", "unique_id": f"{d.uid}_vacuum", "schema": "state",
                "state_topic": f"{BASE}/{d.id}/vacuum_state",
                "command_topic": d.cmd_topic("vacuum"),
                "availability": avail, "device": dev_block}
@@ -381,7 +381,7 @@ def build_model(dev):
 
     # Power switch (skip if AC already controls power via climate)
     if "switch" in d.caps and not is_ac and not is_ehs:
-        cfg = {"name": "Питание", "unique_id": f"{d.uid}_switch",
+        cfg = {"name": "Power switch", "unique_id": f"{d.uid}_switch",
                "state_topic": d.state_topic(),
                "value_template": "{{ value_json.switch | default('') }}",
                "command_topic": d.cmd_topic("switch"),
@@ -394,7 +394,7 @@ def build_model(dev):
     # Audio: volume (number), mute (switch), input/sound mode (select)
     if "audioVolume" in d.caps:
         d.entities.append(("number", "volume", {
-            "name": "Громкость", "unique_id": f"{d.uid}_volume",
+            "name": "Volume", "unique_id": f"{d.uid}_volume",
             "state_topic": d.state_topic(),
             "value_template": "{{ value_json.volume | default(0) }}",
             "command_topic": d.cmd_topic("volume"),
@@ -403,7 +403,7 @@ def build_model(dev):
         d.cmd_handlers["volume"] = lambda p: [cmd("audioVolume", "setVolume", [int(float(p))])]
     if "audioMute" in d.caps:
         d.entities.append(("switch", "mute", {
-            "name": "Без звука", "unique_id": f"{d.uid}_mute",
+            "name": "Mute", "unique_id": f"{d.uid}_mute",
             "state_topic": d.state_topic(),
             "value_template": "{{ value_json.mute | default('') }}",
             "command_topic": d.cmd_topic("mute"),
@@ -416,7 +416,7 @@ def build_model(dev):
             opts = val(main, incap, "supportedInputSources") or []
             if opts:
                 d.entities.append(("select", "input", {
-                    "name": "Вход", "unique_id": f"{d.uid}_input",
+                    "name": "Input", "unique_id": f"{d.uid}_input",
                     "state_topic": d.state_topic(),
                     "value_template": "{{ value_json.input_source | default('') }}",
                     "command_topic": d.cmd_topic("input"),

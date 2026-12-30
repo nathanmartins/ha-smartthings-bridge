@@ -1,58 +1,39 @@
-# SmartThings Bridge (аддон Home Assistant)
+# SmartThings Bridge (Home Assistant add-on)
 
-Универсальный мост **Samsung SmartThings → MQTT**. Сам находит все устройства
-аккаунта и отдаёт их в Home Assistant через MQTT Discovery. Работает через
-облачный API SmartThings v1 и токен клиента SmartThings CLI (`controller:stCli`)
-— **без платного SmartThings API плана**.
+Generic **Samsung SmartThings → MQTT** bridge. It finds every device on the account and exposes it to Home Assistant through MQTT Discovery. It uses the SmartThings v1 cloud API with the SmartThings CLI client token (`controller:stCli`), **without a paid SmartThings API plan**.
 
-## Что умеет
-- **Мониторинг (авто):** температура, влажность, заряд, питание, двери/контакты/
-  протечка/движение, освещённость, пыль, расход энергии (W/kWh), состояния
-  духовки/стиралки/сушилки/посудомойки, громкость, вход, воспроизведение и т.д.
-- **Управление:** выключатель (питание), кондиционер (climate: питание/режим/
-  уставка/вентилятор), робот-пылесос (старт/стоп/пауза/док), аудио (громкость,
-  mute, выбор входа) — удобно для саундбара и ТВ.
-- **Ограничение:** в HA нет MQTT media_player, поэтому саундбар/ТВ — это набор
-  switch + number (громкость) + select (вход) + сенсоры, а не медиа-карточка.
+## Features
+- **Monitoring (automatic):** temperature, humidity, battery, power, doors/contacts/leaks/motion, illuminance, dust, energy use (W/kWh), oven/washer/dryer/dishwasher states, volume, input, playback and more.
+- **Control:** power switch, air conditioner (climate: power/mode/setpoint/fan), robot vacuum (start/stop/pause/dock), audio (volume, mute, input) for soundbars and TVs.
+- **Samsung EHS heat pumps:** the hot-water tank (`main`) becomes a `water_heater` (eco → eco, std → heat_pump, power → performance, force → high_demand); each `INDOOR*` zone becomes a heating `climate`.
+- **Limitation:** HA has no MQTT media_player, so a soundbar/TV is a set of switch + number (volume) + select (input) + sensors, not a media card.
 
-## Как это работает
-Вы один раз входите через SmartThings CLI на ПК → берёте `refreshToken`.
-Аддон обновляет access-токен сам и хранит свежий refresh-токен в `/data`.
+## How it works
+You sign in once with the SmartThings CLI on a computer and take the `refreshToken`. The add-on refreshes the access token itself and keeps the current refresh token in `/data`.
 
-## Установка
-Подключается как add-on repository (см. README репозитория). Либо папку
-`smartthings_bridge` положить в `/addons`.
+## Installation
+Add this repository as an add-on repository (see the repository README), or copy the `smartthings_bridge` folder into `/addons`.
 
-## Настройка (вкладка Configuration)
-- `refresh_token` — значение `refreshToken` из `credentials.json`
-  (`…\@smartthings\cli\credentials.json`, профиль `default`).
-- `include` — список подстрок имени/ID: если задан, берутся **только**
-  совпавшие устройства. Пусто = все.
-- `exclude` — список подстрок имени/ID, которые **пропустить**. Полезно, чтобы
-  не дублировать то, что уже заведено через LocalThings или Smart TV
-  (например: `a/c`, `холодильник`, `стиральн`, `сушил`, `варочн`).
-- `poll_interval` — период опроса, сек (минимум 10). Для многих устройств
-  ставьте побольше (например 60), чтобы не нагружать API.
-- `log_level` — `debug` на время настройки.
+## Configuration
+- `refresh_token`: the `refreshToken` value from the CLI's `credentials.json` (profile `default`).
+- `include`: name/ID substrings; if set, **only** matching devices are exposed. Empty = all.
+- `exclude`: name/ID substrings to **skip**, e.g. devices already in HA through LocalThings or another integration.
+- `poll_interval`: polling period in seconds (minimum 10). With many devices use more (e.g. 60) to spare the API.
+- `log_level`: `debug` while setting up.
 
-## Как получить refresh_token
-1. Скачайте SmartThings CLI (github.com/SmartThingsCommunity/smartthings-cli).
-2. `smartthings devices` → вход в аккаунт Samsung.
-3. Откройте `credentials.json`, профиль `default`, поле `refreshToken` →
-   скопируйте в опцию `refresh_token`.
+## Getting the refresh_token
+1. Get the SmartThings CLI (github.com/SmartThingsCommunity/smartthings-cli).
+2. Run `smartthings devices` and sign in to the Samsung account.
+3. Open `credentials.json`, profile `default`, copy `refreshToken` into the `refresh_token` option. Do not run the CLI again afterwards: it can invalidate the token.
 
-## Управление пылесосом / кондиционером
-Команды собираются из стандартных SmartThings capabilities. Если что-то не
-срабатывает на вашей модели — правьте маппинг в `bridge.py`:
-`vacuum_command()` для пылесоса; блок `is_ac` для кондиционера.
+## Vacuum / air conditioner control
+Commands are built from standard SmartThings capabilities. If one does not work on your model, edit the mapping in `bridge.py`: `vacuum_command()` for the vacuum, the `is_ac` block for the air conditioner, `build_ehs()` for heat pumps.
 
-## Если перестало работать
-- `invalid_grant` в логе — refresh-токен истёк/отозван: снова `smartthings
-  devices` на ПК, новый `refreshToken` в опцию, перезапуск.
-- `401/403` — Samsung мог изменить доступ клиента CLI (неофициальный путь).
+## Troubleshooting
+- `invalid_grant` in the log: the refresh token expired or was revoked. Run `smartthings devices` again, put the new `refreshToken` in the option, restart.
+- `401/403`: Samsung may have changed access for the CLI client (unofficial route).
 
-## Важно
-- `refresh_token` и `/data/token.json` = доступ к аккаунту. Держите приватно.
-- Это неофициальный способ, может перестать работать при изменениях Samsung.
-- Дистанционный запуск нагрева духовки Samsung обычно блокирует — духовка
-  остаётся в режиме мониторинга.
+## Important
+- `refresh_token` and `/data/token.json` give full access to the account. Keep them private.
+- This is an unofficial route and can stop working when Samsung changes things.
+- Samsung usually blocks remote oven start, so ovens stay monitor-only.

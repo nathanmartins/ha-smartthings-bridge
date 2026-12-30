@@ -1,7 +1,5 @@
 # SmartThings Bridge for Home Assistant
 
-**Languages:** **English** · [Русский](README.ru.md) · [Українська](README.uk.md)
-
 Unofficial **Samsung SmartThings → MQTT** bridge for Home Assistant. It
 auto-discovers every device on your account (ovens, robot vacuums, air
 conditioners, washers, dryers, fridges, soundbars, TVs, etc.) and exposes them

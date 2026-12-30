@@ -1,10 +1,10 @@
 name: SmartThings Bridge
-version: "0.3.3"
+version: "0.3.4"
 slug: smartthings_bridge
 description: >-
-  Универсальный мост Samsung SmartThings в MQTT через токен SmartThings CLI
-  (controller:stCli). Авто-обнаружение устройств, мониторинг + управление.
-  Без платного SmartThings API плана.
+  Samsung SmartThings to MQTT bridge using the SmartThings CLI token
+  (controller:stCli). Auto-discovers devices, monitoring and control.
+  No paid SmartThings API plan.
 url: "https://github.com/dyachenkoole-bit/ha-smartthings-bridge"
 arch:
   - aarch64
