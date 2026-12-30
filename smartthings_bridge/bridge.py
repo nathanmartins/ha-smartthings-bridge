@@ -223,6 +223,8 @@ SENSORS = [
     ("samsungce.robotCleanerOperatingState", "operatingState", "vac_op", "Vacuum operation", None, None),
 ]
 
+MEASUREMENT_CLASSES = {"battery", "temperature", "humidity", "illuminance", "power"}
+
 # Binary sensors: (cap, attr, key, name, device_class, payload_on, payload_off)
 BINARIES = [
     ("contactSensor", "contact", "contact", "Contact", "door", "open", "closed"),
@@ -292,6 +294,11 @@ def build_model(dev):
             cfg["device_class"] = dclass
         if unit:
             cfg["unit_of_measurement"] = unit
+        # state_class enables long-term statistics; energy totals feed HA's Energy dashboard.
+        if dclass == "energy":
+            cfg["state_class"] = "total_increasing"
+        elif dclass in MEASUREMENT_CLASSES:
+            cfg["state_class"] = "measurement"
         d.entities.append(("sensor", obj, cfg))
 
     def binary(obj, name, key, dclass, on, off):
