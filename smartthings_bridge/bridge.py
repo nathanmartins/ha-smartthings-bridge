@@ -16,6 +16,7 @@ Auth: seed once with the refreshToken from the CLI credentials.json
 and the rotating refresh token is persisted to /data.
 """
 
+import calendar
 import json
 import logging
 import os
@@ -182,6 +183,10 @@ def get_status(dev_id):
     return _api("GET", f"/devices/{dev_id}/status")
 
 
+def get_health(dev_id):
+    return _api("GET", f"/devices/{dev_id}/health")
+
+
 def send_commands(dev_id, commands):
     return _api("POST", f"/devices/{dev_id}/commands", {"commands": commands})
 
@@ -261,6 +266,7 @@ class Device:
         self.cmd_handlers = {}      # object_id -> builder(payload) -> [commands]
         self.supports = set()       # feature flags
         self.stale = []             # (component_type, object_id) discovery configs to clear
+        self.online = True
 
     def device_block(self):
         return {"identifiers": [self.uid], "name": self.name,
@@ -271,6 +277,9 @@ class Device:
 
     def cmd_topic(self, obj):
         return f"{BASE}/{self.id}/{obj}/set"
+
+    def avail_topic(self):
+        return f"{BASE}/{self.id}/availability"
 
 
 def build_model(dev):
@@ -283,7 +292,8 @@ def build_model(dev):
     main = st.get("components", {}).get("main", {})
     d.caps = set(main.keys())
     dev_block = d.device_block()
-    avail = [{"topic": AVAIL}]
+    # Entities need both the bridge and the device online (SmartThings device health).
+    avail = [{"topic": AVAIL}, {"topic": d.avail_topic()}]
 
     def sensor(obj, name, key, dclass=None, unit=None):
         cfg = {"name": name, "unique_id": f"{d.uid}_{obj}",
@@ -434,6 +444,8 @@ def build_model(dev):
 
     if not d.entities:
         return None
+    for _, _, cfg in d.entities:
+        cfg["availability_mode"] = "all"
     return d
 
 
@@ -573,8 +585,81 @@ def build_ehs(d, st, dev_block, avail):
         d.cmd_handlers["away"] = lambda p: [cmd("custom.outingMode", "setOutingMode", [p])] \
             if p in ("on", "off") else None
 
+    if "samsungce.ehsCycleData" in main:
+        for key, name, dclass, unit, extra in CYCLE_SENSORS:
+            cfg = {"name": name, "unique_id": f"{d.uid}_{key}",
+                   "state_topic": d.state_topic(),
+                   "value_template": "{{ value_json.%s | default('') }}" % key,
+                   "availability": avail, "device": dev_block,
+                   "unit_of_measurement": unit, "state_class": "measurement"}
+            if dclass:
+                cfg["device_class"] = dclass
+            cfg.update(extra)
+            d.entities.append(("sensor", key, cfg))
+
     # The generic AC mapping published a climate config HA rejects; clear it.
     d.stale.append(("climate", "climate"))
+
+
+# ehsCycleData: the unit's 30 s operating log as hex records, newest last. Samsung does not
+# document it; offsets follow the community decoding (dwellsee.com decoding guide, localthings)
+# and were checked on this unit against the API outlet and tank temperatures.
+# Temperatures are byte - 55 in degrees C; 0x00 and 0xFF mean no reading.
+CYCLE_INDOOR_LENGTHS = (31, 36)
+CYCLE_OUTDOOR_LENGTHS = (28,)
+CYCLE_MAX_AGE = 30 * 60         # seconds; the log stops advancing when the unit is off
+CYCLE_MAX_FLOW = 60             # L/min; larger values are corrupt samples
+WATER_J_PER_L_K = 4186
+CYCLE_SENSORS = [
+    ("cycle_flow_temperature", "Flow temperature", "temperature", "°C", {}),
+    ("cycle_return_temperature", "Return temperature", "temperature", "°C", {}),
+    ("cycle_flow_rate", "Flow rate", "volume_flow_rate", "L/min", {}),
+    ("cycle_pump_speed", "Pump speed", None, "%", {"icon": "mdi:pump"}),
+    ("cycle_compressor_frequency", "Compressor frequency", "frequency", "Hz", {}),
+    ("cycle_outdoor_temperature", "Outdoor temperature", "temperature", "°C", {}),
+    ("cycle_discharge_temperature", "Discharge temperature", "temperature", "°C",
+     {"entity_category": "diagnostic"}),
+    ("cycle_heat_output", "Heat output", "power", "W", {}),
+]
+
+
+def _cycle_latest(entries, lengths, now):
+    for e in reversed(entries or []):
+        try:
+            b = bytes.fromhex(e["data"])
+            ts = calendar.timegm(time.strptime(e["timestamp"][:19], "%Y-%m-%dT%H:%M:%S"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if len(b) in lengths and now - ts <= CYCLE_MAX_AGE:
+            return b
+        return None
+    return None
+
+
+def _cycle_temp(x):
+    return None if x in (0x00, 0xFF) else x - 55
+
+
+def ehs_cycle(main, now=None):
+    """Decode the newest indoor and outdoor ehsCycleData records into payload values."""
+    now = time.time() if now is None else now
+    out = {}
+    indoor = _cycle_latest(val(main, "samsungce.ehsCycleData", "indoor"), CYCLE_INDOOR_LENGTHS, now)
+    if indoor:
+        out["cycle_return_temperature"] = _cycle_temp(indoor[2])
+        out["cycle_flow_temperature"] = _cycle_temp(indoor[3])
+        lpm = int.from_bytes(indoor[6:8], "big") / 10
+        out["cycle_flow_rate"] = lpm if lpm <= CYCLE_MAX_FLOW else None
+        out["cycle_pump_speed"] = indoor[8] if indoor[8] <= 100 else None
+        flow, ret, lpm = out["cycle_flow_temperature"], out["cycle_return_temperature"], out["cycle_flow_rate"]
+        if None not in (flow, ret, lpm):
+            out["cycle_heat_output"] = max(0, round(lpm / 60 * WATER_J_PER_L_K * (flow - ret)))
+    outdoor = _cycle_latest(val(main, "samsungce.ehsCycleData", "outdoor"), CYCLE_OUTDOOR_LENGTHS, now)
+    if outdoor:
+        out["cycle_compressor_frequency"] = int.from_bytes(outdoor[0:2], "big", signed=True)
+        out["cycle_discharge_temperature"] = _cycle_temp(outdoor[5])
+        out["cycle_outdoor_temperature"] = _cycle_temp(outdoor[8])
+    return {k: v for k, v in out.items() if v is not None}
 
 
 CURVE_IDS = ("2021", "2022")    # flow temperature at the cold and the mild outdoor point
@@ -620,6 +705,7 @@ def ehs_state(st, payload):
     away = val(main, "custom.outingMode", "outingMode")
     if away in ("on", "off"):
         payload["away"] = away
+    payload.update(ehs_cycle(main))
 
 
 def cmd(capability, command, arguments=None, component="main"):
@@ -656,7 +742,21 @@ VAC_STATE_MAP = {
 # --------------------------------------------------------------------------
 # State publishing
 # --------------------------------------------------------------------------
+def publish_health(cl, d):
+    try:
+        state = get_health(d.id).get("state")
+    except Exception as e:
+        log.warning("Health %s failed: %s", d.name, e)
+        state = None
+    online = state != "OFFLINE"     # unknown health keeps the entities available
+    if online != d.online:
+        log.info("%s is %s in SmartThings", d.name, "online" if online else "OFFLINE")
+    d.online = online
+    cl.publish(d.avail_topic(), "online" if online else "offline", retain=True)
+
+
 def publish_state(cl, d):
+    publish_health(cl, d)
     try:
         st = get_status(d.id)
     except Exception as e:
