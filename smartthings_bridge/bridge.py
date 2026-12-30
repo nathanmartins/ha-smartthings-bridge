@@ -474,6 +474,13 @@ def build_ehs(d, st, dev_block, avail):
             if cap in v:
                 log.debug("EHS %s %s %s: %s", d.name, c, cap,
                           json.dumps({a: x.get("value") for a, x in v[cap].items()}, default=str))
+    for cap in ("samsungce.ehsFsvSettings", "samsungce.ehsThermostat",
+                "samsungce.ehsTemperatureReference", "custom.outingMode"):
+        try:
+            spec = _api("GET", f"/capabilities/{cap}/1")
+            log.debug("EHS capability %s commands: %s", cap, json.dumps(spec.get("commands"), default=str))
+        except Exception as e:
+            log.debug("EHS capability %s: %s", cap, e)
     names = {"temperature": "Hot water temperature", "cooling_setpoint": "Hot water setpoint",
              "power": "Power", "energy": "Energy"}
     for _, obj, cfg in d.entities:

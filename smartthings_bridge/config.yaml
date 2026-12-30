@@ -1,5 +1,5 @@
 name: SmartThings Bridge
-version: "0.3.6"
+version: "0.3.7"
 slug: smartthings_bridge
 description: >-
   Samsung SmartThings to MQTT bridge using the SmartThings CLI token
