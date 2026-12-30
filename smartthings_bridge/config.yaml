@@ -1,5 +1,5 @@
 name: SmartThings Bridge
-version: "0.5.0"
+version: "0.5.1"
 slug: smartthings_bridge
 description: >-
   Samsung SmartThings to MQTT bridge using the SmartThings CLI token
@@ -28,6 +28,7 @@ options:
   mqtt_ssl: false
   discovery_prefix: "homeassistant"
   log_level: "info"
+  heating_curve_base: ""
 schema:
   refresh_token: str
   poll_interval: int(10,)
@@ -42,3 +43,4 @@ schema:
   mqtt_ssl: bool?
   discovery_prefix: str
   log_level: list(debug|info|warning|error)
+  heating_curve_base: str?

@@ -54,6 +54,7 @@ SEED_RT = (OPTS.get("refresh_token") or "").strip()
 LOG_LEVEL = (OPTS.get("log_level") or "info").upper()
 INCLUDE = [s.strip().lower() for s in (OPTS.get("include") or []) if s.strip()]
 EXCLUDE = [s.strip().lower() for s in (OPTS.get("exclude") or []) if s.strip()]
+CURVE_BASE_OPT = (OPTS.get("heating_curve_base") or "").strip()
 
 # Optional manual MQTT settings (fallback if Supervisor service discovery fails)
 MQTT_HOST = (OPTS.get("mqtt_host") or "").strip()
@@ -267,6 +268,9 @@ class Device:
         self.supports = set()       # feature flags
         self.stale = []             # (component_type, object_id) discovery configs to clear
         self.online = True
+        self.sequential = set()     # command objects whose commands go one request at a time
+        self.cmd_verify = {}        # object -> fn(d, commands, retry) run after sending
+        self.last_cmd = {}          # object -> newest command list, so stale checks stand down
 
     def device_block(self):
         return {"identifiers": [self.uid], "name": self.name,
@@ -572,6 +576,10 @@ def build_ehs(d, st, dev_block, avail):
                         [i, max(fsv[i]["minValue"], min(fsv[i]["maxValue"], base[i] + k))])
                     for i in CURVE_IDS]
         d.cmd_handlers["curve_shift"] = _shift
+        # The unit has dropped one of two FSV writes sent together: send them one at a
+        # time and check they stuck.
+        d.sequential.add("curve_shift")
+        d.cmd_verify["curve_shift"] = verify_fsv
 
     if "custom.outingMode" in main:
         d.entities.append(("switch", "away", {
@@ -664,6 +672,8 @@ def ehs_cycle(main, now=None):
 
 CURVE_IDS = ("2021", "2022")    # flow temperature at the cold and the mild outdoor point
 CURVE_SHIFT_MAX = 5
+SEQUENTIAL_GAP = 5              # seconds between FSV writes
+VERIFY_DELAY = 90               # seconds before reading the FSV values back
 CURVE_BASE_FILE = os.path.join(DATA_DIR, "ehs_curve_base.json")
 _curve_base = {}
 
@@ -673,12 +683,32 @@ def fsv_map(main):
             if isinstance(f, dict) and isinstance(f.get("value"), (int, float))}
 
 
+def parse_curve_base(text):
+    """'35/25' -> {'2021': 35, '2022': 25}; None if empty or malformed."""
+    parts = [x.strip() for x in text.split("/")] if text else []
+    try:
+        vals = [int(x) for x in parts]
+    except ValueError:
+        vals = []
+    if len(vals) != len(CURVE_IDS):
+        if text:
+            log.error("heating_curve_base %r is not like 35/25; ignoring it", text)
+        return None
+    return dict(zip(CURVE_IDS, vals))
+
+
 def curve_base(fsv):
-    """The installer's curve, saved on first sight; shifts are applied relative to it."""
+    """The installer's curve: the heating_curve_base option, else the values saved on first
+    sight. Shifts are applied relative to it."""
     global _curve_base
+    opt = parse_curve_base(CURVE_BASE_OPT)
+    if opt:
+        _curve_base = opt
+        return _curve_base
     try:
         with open(CURVE_BASE_FILE) as fh:
-            _curve_base = {i: json.load(fh)[i] for i in CURVE_IDS}
+            saved = json.load(fh)
+        _curve_base = {i: saved[i] for i in CURVE_IDS}
     except (OSError, ValueError, KeyError):
         _curve_base = {i: fsv[i]["value"] for i in CURVE_IDS}
         with open(CURVE_BASE_FILE, "w") as fh:
@@ -877,10 +907,51 @@ def on_message(cl, userdata, msg):
         if not commands:
             log.warning("No command mapping for %s=%s", obj, payload)
             return
+        if obj in d.sequential:
+            d.last_cmd[obj] = commands
+            threading.Thread(target=send_sequential, args=(cl, d, obj, commands), daemon=True).start()
+            return
         send_commands(d.id, commands)
         threading.Timer(3.0, lambda: publish_state(cl, d)).start()
     except Exception as e:
         log.error("Command %s/%s failed: %s", d.name, obj, e)
+
+
+def send_sequential(cl, d, obj, commands, retry=True):
+    try:
+        for i, c in enumerate(commands):
+            if i:
+                time.sleep(SEQUENTIAL_GAP)
+            send_commands(d.id, [c])
+    except Exception as e:
+        log.error("Command %s/%s failed: %s", d.name, obj, e)
+        return
+    threading.Timer(3.0, lambda: publish_state(cl, d)).start()
+    verify = d.cmd_verify.get(obj)
+    if verify:
+        threading.Timer(VERIFY_DELAY, verify, args=(cl, d, obj, commands, retry)).start()
+
+
+def verify_fsv(cl, d, obj, commands, retry):
+    """Re-send FSV setValue commands the unit did not apply; one retry, then log an error."""
+    if d.last_cmd.get(obj) is not commands and retry:
+        return      # a newer command for this object was sent since
+    try:
+        fsv = fsv_map(get_status(d.id).get("components", {}).get("main", {}))
+    except Exception as e:
+        log.warning("Verify %s/%s failed: %s", d.name, obj, e)
+        return
+    missed = [c for c in commands if fsv.get(str(c["arguments"][0]), {}).get("value") != c["arguments"][1]]
+    if not missed:
+        log.info("Verified %s/%s: %s", d.name, obj, [c["arguments"] for c in commands])
+        return
+    got = {str(c["arguments"][0]): fsv.get(str(c["arguments"][0]), {}).get("value") for c in missed}
+    if retry:
+        log.warning("%s/%s not applied (unit has %s); re-sending %s", d.name, obj, got,
+                    [c["arguments"] for c in missed])
+        send_sequential(cl, d, obj, missed, retry=False)
+    else:
+        log.error("%s/%s still not applied after a retry (unit has %s)", d.name, obj, got)
 
 
 client.on_connect = on_connect
