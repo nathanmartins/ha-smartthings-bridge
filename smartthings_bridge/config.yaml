@@ -1,5 +1,5 @@
 name: SmartThings Bridge
-version: "0.3.2"
+version: "0.3.3"
 slug: smartthings_bridge
 description: >-
   Универсальный мост Samsung SmartThings в MQTT через токен SmartThings CLI

@@ -258,6 +258,7 @@ class Device:
         self.entities = []          # (component_type, object_id, config)
         self.cmd_handlers = {}      # object_id -> builder(payload) -> [commands]
         self.supports = set()       # feature flags
+        self.stale = []             # (component_type, object_id) discovery configs to clear
 
     def device_block(self):
         return {"identifiers": [self.uid], "name": self.name,
@@ -315,7 +316,10 @@ def build_model(dev):
         sensor("energy", "Энергия", "energy", "energy", "kWh")
 
     # ---- controls ----
-    is_ac = "airConditionerMode" in d.caps
+    is_ehs = "samsungce.ehsThermostat" in d.caps
+    if is_ehs:
+        build_ehs(d, st, dev_block, avail)
+    is_ac = "airConditionerMode" in d.caps and not is_ehs
     is_vac = "samsungce.robotCleanerOperatingState" in d.caps or "robotCleanerMovement" in d.caps
 
     # Air conditioner -> climate
@@ -376,7 +380,7 @@ def build_model(dev):
         d.cmd_handlers["vacuum"] = vacuum_command
 
     # Power switch (skip if AC already controls power via climate)
-    if "switch" in d.caps and not is_ac:
+    if "switch" in d.caps and not is_ac and not is_ehs:
         cfg = {"name": "Питание", "unique_id": f"{d.uid}_switch",
                "state_topic": d.state_topic(),
                "value_template": "{{ value_json.switch | default('') }}",
@@ -424,6 +428,120 @@ def build_model(dev):
     if not d.entities:
         return None
     return d
+
+
+# --------------------------------------------------------------------------
+# Samsung EHS heat pump: "main" is the hot-water tank (modes eco/std/power/force),
+# the INDOOR* components are space-heating zones.
+# --------------------------------------------------------------------------
+DHW_TO_HA = {"eco": "eco", "std": "heat_pump", "power": "performance", "force": "high_demand"}
+HA_TO_DHW = {v: k for k, v in DHW_TO_HA.items()}
+HVAC_MODES = {"auto", "cool", "heat", "dry", "fan_only", "heat_cool"}
+AC_TO_HA = {"wind": "fan_only", "fan": "fan_only"}
+
+
+def zone_components(st):
+    return sorted(c for c in st.get("components", {}) if c.upper().startswith("INDOOR"))
+
+
+def setpoint_range(comp, lo, hi):
+    mn = val(comp, "custom.thermostatSetpointControl", "minimumSetpoint")
+    mx = val(comp, "custom.thermostatSetpointControl", "maximumSetpoint")
+    ok = isinstance(mn, (int, float)) and isinstance(mx, (int, float)) and mn < mx
+    return (mn, mx) if ok else (lo, hi)
+
+
+def ha_hvac(mode):
+    m = AC_TO_HA.get(mode, mode)
+    return m if m in HVAC_MODES else None
+
+
+def build_ehs(d, st, dev_block, avail):
+    comps = st.get("components", {})
+    main = comps.get("main", {})
+    log.debug("EHS %s components: %s", d.name,
+              {c: {cap: list(a) for cap, a in v.items()} for c, v in comps.items()})
+    names = {"temperature": "Hot water temperature", "cooling_setpoint": "Hot water setpoint",
+             "power": "Power", "energy": "Energy"}
+    for _, obj, cfg in d.entities:
+        if obj in names:
+            cfg["name"] = names[obj]
+
+    dhw_modes = val(main, "airConditionerMode", "supportedAcModes") or list(DHW_TO_HA)
+    lo, hi = setpoint_range(main, 30, 65)
+    d.entities.append(("water_heater", "dhw", {
+        "name": "Hot water", "unique_id": f"{d.uid}_dhw",
+        "availability": avail, "device": dev_block,
+        "modes": ["off"] + [DHW_TO_HA[m] for m in dhw_modes if m in DHW_TO_HA],
+        "mode_state_topic": d.state_topic(),
+        "mode_state_template": "{{ value_json.dhw_mode | default('off') }}",
+        "mode_command_topic": d.cmd_topic("dhw_mode"),
+        "current_temperature_topic": d.state_topic(),
+        "current_temperature_template": "{{ value_json.temperature | default('') }}",
+        "temperature_state_topic": d.state_topic(),
+        "temperature_state_template": "{{ value_json.cooling_setpoint | default('') }}",
+        "temperature_command_topic": d.cmd_topic("dhw_temp"),
+        "min_temp": lo, "max_temp": hi, "precision": 0.5, "temperature_unit": "C",
+    }))
+    d.cmd_handlers["dhw_temp"] = lambda p: [cmd("thermostatCoolingSetpoint", "setCoolingSetpoint", [float(p)])]
+
+    def _dhw_mode(p):
+        if p == "off":
+            return [cmd("switch", "off")]
+        if p in HA_TO_DHW:
+            return [cmd("switch", "on"), cmd("airConditionerMode", "setAirConditionerMode", [HA_TO_DHW[p]])]
+        return None
+    d.cmd_handlers["dhw_mode"] = _dhw_mode
+
+    for comp_id in zone_components(st):
+        comp = comps[comp_id]
+        key = comp_id.lower()
+        n = comp_id[len("INDOOR"):] or "1"
+        modes = [m for m in (ha_hvac(x) for x in
+                 (val(comp, "airConditionerMode", "supportedAcModes") or ["heat"])) if m]
+        lo, hi = setpoint_range(comp, 15, 30)
+        d.entities.append(("climate", f"heating_{key}", {
+            "name": "Heating" if n == "1" else f"Heating zone {n}",
+            "unique_id": f"{d.uid}_heating_{key}",
+            "availability": avail, "device": dev_block,
+            "modes": ["off"] + list(dict.fromkeys(modes)),
+            "current_temperature_topic": d.state_topic(),
+            "current_temperature_template": "{{ value_json.%s_temperature | default('') }}" % key,
+            "temperature_state_topic": d.state_topic(),
+            "temperature_state_template": "{{ value_json.%s_setpoint | default('') }}" % key,
+            "temperature_command_topic": d.cmd_topic(f"{key}_temp"),
+            "mode_state_topic": d.state_topic(),
+            "mode_state_template": "{{ value_json.%s_mode | default('off') }}" % key,
+            "mode_command_topic": d.cmd_topic(f"{key}_mode"),
+            "min_temp": lo, "max_temp": hi, "temp_step": 0.5, "temperature_unit": "C",
+        }))
+        d.cmd_handlers[f"{key}_temp"] = lambda p, c=comp_id: [
+            cmd("thermostatCoolingSetpoint", "setCoolingSetpoint", [float(p)], c)]
+        raw = {ha_hvac(x): x for x in (val(comp, "airConditionerMode", "supportedAcModes") or []) if ha_hvac(x)}
+
+        def _zone_mode(p, c=comp_id, raw=raw):
+            if p == "off":
+                return [cmd("switch", "off", component=c)]
+            return [cmd("switch", "on", component=c),
+                    cmd("airConditionerMode", "setAirConditionerMode", [raw.get(p, p)], c)]
+        d.cmd_handlers[f"{key}_mode"] = _zone_mode
+
+    # The generic AC mapping published a climate config HA rejects; clear it.
+    d.stale.append(("climate", "climate"))
+
+
+def ehs_state(st, payload):
+    comps = st.get("components", {})
+    main = comps.get("main", {})
+    on = val(main, "switch", "switch") != "off"
+    payload["dhw_mode"] = DHW_TO_HA.get(val(main, "airConditionerMode", "airConditionerMode"), "off") if on else "off"
+    for comp_id in zone_components(st):
+        comp = comps[comp_id]
+        key = comp_id.lower()
+        zone_on = val(comp, "switch", "switch") != "off"
+        payload[f"{key}_mode"] = (ha_hvac(val(comp, "airConditionerMode", "airConditionerMode")) or "off") if zone_on else "off"
+        payload[f"{key}_temperature"] = val(comp, "temperatureMeasurement", "temperature")
+        payload[f"{key}_setpoint"] = val(comp, "thermostatCoolingSetpoint", "coolingSetpoint")
 
 
 def cmd(capability, command, arguments=None, component="main"):
@@ -485,7 +603,9 @@ def publish_state(cl, d):
         payload["energy"] = energy
     if "switch" in main:
         payload["switch"] = val(main, "switch", "switch")
-    if "airConditionerMode" in main:
+    if "samsungce.ehsThermostat" in main:
+        ehs_state(st, payload)
+    elif "airConditionerMode" in main:
         sw = val(main, "switch", "switch")
         payload["ac_mode"] = "off" if sw == "off" else val(main, "airConditionerMode", "airConditionerMode")
         payload["ac_fan"] = val(main, "airConditionerFanMode", "fanMode")
@@ -554,6 +674,8 @@ def on_connect(cl, userdata, flags, rc, props):
     log.info("MQTT connected (%s)", rc)
     cl.publish(AVAIL, "online", retain=True)
     for d in DEVICES.values():
+        for comp, obj in d.stale:
+            cl.publish(f"{DISC}/{comp}/{d.uid}/{obj}/config", "", retain=True)
         for comp, obj, cfg in d.entities:
             cl.publish(f"{DISC}/{comp}/{d.uid}/{obj}/config", json.dumps(cfg), retain=True)
         for obj in d.cmd_handlers:
